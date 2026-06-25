@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 일정 정제 대시보드</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome CDN -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Pretendard Web Font -->
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css" />
+    <style>
+        body {
+            background-color: #0f172a;
+            color: #f8fafc;
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+            overflow-x: hidden;
+        }
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+        .input-glow:focus-within {
+            box-shadow: 0 0 15px rgba(99, 102, 241, 0.3);
+            border-color: #6366f1;
+        }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .fade-in { animation: fadeIn 0.3s ease-out forwards; }
+        @keyframes pulse-red {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            50% { transform: scale(1.03); box-shadow: 0 0 10px 4px rgba(239, 68, 68, 0.3); }
+        }
+        .pulse-dday { animation: pulse-red 2s infinite; }
+        .task-item { transition: transform 0.2s ease-out, opacity 0.2s ease-out; position: relative; touch-action: pan-y; }
+        .swiping { transition: none; }
+        .delete-bg {
+            position: absolute; right: 0; top: 0; bottom: 0; width: 100%;
+            background-color: #ef4444; border-radius: 0.75rem; display: flex;
+            align-items: center; justify-content: flex-end; padding-right: 1.5rem;
+            color: white; z-index: -1; opacity: 0; transition: opacity 0.2s;
+        }
+        .badge { background: rgba(99, 102, 241, 0.2); color: #818cf8; border: 1px solid rgba(99, 102, 241, 0.3); }
+
+        /* 드롭다운 메뉴(Option) 옵션 상시 표시를 위한 다크모드 배경색 강제 적용 */
+        select option {
+            background-color: #1e293b; 
+            color: #f8fafc; 
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 sm:p-8">
+
+    <div class="max-w-4xl mx-auto">
+        <!-- Header -->
+        <header class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4 fade-in">
+            <div>
+                <h1 class="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-cyan-400">
+                    <i class="fa-solid fa-wand-magic-sparkles mr-2 text-indigo-400"></i>AI 일정 비서
+                </h1>
+                <p class="text-slate-400 mt-1">자연어로 일정을 입력하면 자체 AI 엔진이 분석하여 정리합니다.</p>
+            </div>
+            <div class="flex items-center gap-3">
+                <!-- 테스트용 알림 버튼 추가 -->
+                <button onclick="testNotification()" class="text-sm font-medium text-amber-300 bg-amber-900/40 hover:bg-amber-900/60 px-3 py-2 rounded-lg border border-amber-700/50 transition-colors" title="알림 기능 테스트">
+                    <i class="fa-solid fa-bell"></i> 테스트
+                </button>
+                <div class="text-sm font-medium text-slate-300 bg-slate-800 px-4 py-2 rounded-full border border-slate-700">
+                    <i class="fa-regular fa-clock mr-2"></i><span id="current-time-display"></span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Input Box -->
+        <div class="glass-panel rounded-2xl p-2 sm:p-4 mb-8 relative input-glow transition-all duration-300 border border-slate-600 fade-in" style="animation-delay: 0.1s;">
+            <div class="flex items-center gap-2 sm:gap-4">
+                <button id="mic-btn" onclick="toggleSpeech()" class="p-3 rounded-xl text-slate-400 hover:text-indigo-400 hover:bg-slate-800 transition-colors flex-shrink-0" title="음성 입력">
+                    <i class="fa-solid fa-microphone text-xl"></i>
+                </button>
+                <input type="text" id="nl-input" 
+                    class="flex-1 bg-transparent text-white text-base sm:text-lg focus:outline-none placeholder-slate-500 py-3" 
+                    placeholder="예: 내일 오후 3시 팀 프로젝트 회의" 
+                    onkeypress="if(event.key === 'Enter') processInput()">
+                <button onclick="processInput()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-4 sm:px-6 py-3 rounded-xl font-medium transition-colors flex items-center gap-2 flex-shrink-0">
+                    <span class="hidden sm:inline">분석하기</span>
+                    <i class="fa-solid fa-arrow-right"></i>
+                </button>
+            </div>
+            
+            <div id="loading-overlay" class="absolute inset-0 bg-slate-900/80 rounded-2xl flex items-center justify-center hidden z-10">
+                <div class="flex items-center gap-3">
+                    <i class="fa-solid fa-circle-notch fa-spin text-indigo-500 text-2xl"></i>
+                    <span class="text-indigo-300 font-medium tracking-wide" id="loading-text">일정 분석 중...</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dashboard Layout -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            
+            <!-- Schedule List -->
+            <div class="lg:col-span-2 space-y-4 fade-in" style="animation-delay: 0.2s;">
+                <div class="flex justify-between items-end mb-4">
+                    <h2 class="text-xl font-semibold text-white flex items-center gap-2">
+                        <i class="fa-solid fa-list-check text-indigo-400"></i> 다가오는 일정
+                    </h2>
+                    <span class="text-sm text-slate-400 hidden sm:inline">모바일은 카드를 왼쪽으로 스와이프하여 삭제</span>
+                </div>
+                
+                <!-- 필터 활성화 시 나타나는 배너 -->
+                <div id="filter-banner" class="hidden bg-indigo-900/40 border border-indigo-500/50 rounded-xl p-3 mb-2 flex justify-between items-center fade-in shadow-inner">
+                    <span class="text-indigo-200 text-sm font-medium flex items-center gap-2">
+                        <i class="fa-solid fa-filter"></i>
+                        <span id="filter-text" class="text-white font-bold px-2 py-0.5 bg-indigo-600/50 rounded-md">#태그</span> 필터링 중
+                    </span>
+                    <button onclick="clearFilter()" class="text-indigo-300 hover:text-white transition-colors text-xs font-bold bg-indigo-800/50 hover:bg-indigo-700 px-3 py-1.5 rounded-lg border border-indigo-600">
+                        전체 보기
+                    </button>
+                </div>
+
+                <div id="empty-state" class="glass-panel rounded-2xl p-10 text-center text-slate-500 hidden">
+                    <i class="fa-regular fa-calendar-xmark text-4xl mb-3 opacity-50" id="empty-icon"></i>
+                    <p id="empty-text">등록된 일정이 없습니다.<br>위에서 일정을 입력해 보세요!</p>
+                </div>
+
+                <ul id="task-list" class="space-y-3">
+                    <!-- Javascript renders list items here -->
+                </ul>
+            </div>
+
+            <!-- Dashboard Analytics Sidebar -->
+            <div class="space-y-6 fade-in" style="animation-delay: 0.3s;">
+                <div class="glass-panel rounded-2xl p-6">
+                    <h3 class="text-lg font-semibold text-white mb-4"><i class="fa-solid fa-chart-pie mr-2 text-cyan-400"></i>요약</h3>
+                    <div class="space-y-4">
+                        <div class="bg-slate-800/50 rounded-xl p-4 border border-slate-700/50 flex justify-between items-center">
+                            <span class="text-slate-400">전체 일정</span>
+                            <span id="total-count" class="text-2xl font-bold text-white">0</span>
+                        </div>
+                        <div class="bg-slate-800/50 rounded-xl p-4 border border-slate-700/50 flex justify-between items-center">
+                            <span class="text-slate-400">완료된 일정</span>
+                            <span id="completed-count" class="text-2xl font-bold text-emerald-400">0</span>
+                        </div>
+                        <div class="bg-slate-800/50 rounded-xl p-4 border border-slate-700/50 flex justify-between items-center">
+                            <span class="text-slate-400 text-rose-400"><i class="fa-solid fa-star mr-1"></i>중요 일정</span>
+                            <span id="important-count" class="text-2xl font-bold text-white">0</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modals -->
+
+    <!-- Time Setting Modal -->
+    <div id="time-modal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden flex items-center justify-center opacity-0 transition-opacity duration-300">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl p-6 max-w-sm w-full mx-4 shadow-2xl transform scale-95 transition-transform duration-300 relative" id="time-modal-content">
+            <!-- X Close Button -->
+            <button onclick="cancelTimeModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors p-1" title="취소">
+                <i class="fa-solid fa-xmark text-2xl"></i>
+            </button>
+
+            <h3 class="text-xl font-bold text-white mb-2"><i class="fa-regular fa-clock text-indigo-400 mr-2"></i>시간을 설정할까요?</h3>
+            <p class="text-slate-400 text-sm mb-5">입력하신 문장에 구체적인 시간 정보가 없습니다.</p>
+            
+            <!-- Custom Time Picker UI -->
+            <div class="flex justify-center items-center gap-3 mb-5">
+                <!-- AM / PM Toggle -->
+                <div class="flex bg-slate-900 rounded-xl p-1 border border-slate-600 shadow-inner">
+                    <button type="button" id="btn-am" onclick="toggleAMPM('AM')" class="px-4 py-2.5 rounded-lg text-sm font-bold text-slate-400 hover:text-white transition-all">오전</button>
+                    <button type="button" id="btn-pm" onclick="toggleAMPM('PM')" class="px-4 py-2.5 rounded-lg text-sm font-bold bg-indigo-600 text-white transition-all shadow-md">오후</button>
+                </div>
+                
+                <!-- Hour / Minute Select -->
+                <div class="flex items-center gap-1 bg-slate-900 rounded-xl border border-slate-600 px-3 py-2 shadow-inner">
+                    <select id="modal-hour" class="bg-transparent text-white focus:outline-none text-center text-lg appearance-none cursor-pointer font-medium">
+                        <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+                        <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+                        <option value="7">7</option><option value="8">8</option><option value="9">9</option>
+                        <option value="10">10</option><option value="11">11</option><option value="12" selected>12</option>
+                    </select>
+                    <span class="text-slate-500 font-bold">:</span>
+                    <select id="modal-minute" class="bg-transparent text-white focus:outline-none text-center text-lg appearance-none cursor-pointer font-medium">
+                        <!-- 1분 단위 JS 동적 생성 -->
+                    </select>
+                </div>
+            </div>
+            
+            <div class="flex gap-3">
+                <button onclick="submitTimeModal(false)" class="flex-1 bg-slate-700 hover:bg-slate-600 text-white py-2.5 rounded-xl font-medium transition-colors text-sm">시간 지정 안함</button>
+                <button onclick="submitTimeModal(true)" class="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white py-2.5 rounded-xl font-medium transition-colors text-sm">확인</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recurring Setup Modal -->
+    <div id="recurring-modal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden flex items-center justify-center opacity-0 transition-opacity duration-300">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl p-6 max-w-sm w-full mx-4 shadow-2xl transform scale-95 transition-transform duration-300 relative" id="recurring-modal-content">
+            <!-- X Close Button -->
+            <button onclick="cancelRecurringModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors p-1" title="취소">
+                <i class="fa-solid fa-xmark text-2xl"></i>
+            </button>
+
+            <h3 class="text-xl font-bold text-white mb-2"><i class="fa-solid fa-rotate text-cyan-400 mr-2"></i>반복 일정 감지</h3>
+            <p class="text-slate-400 text-sm mb-5">"<span id="recurring-keyword" class="text-white font-semibold"></span>" 키워드가 포함되어 있습니다. 일괄 등록하시겠습니까?</p>
+            
+            <select id="recurring-count-select" class="w-full bg-slate-900 border border-slate-600 rounded-xl p-3 text-white mb-5 focus:outline-none focus:border-indigo-500">
+                <option value="2">2회 (2주/2달)</option>
+                <option value="4" selected>4회 (4주/4달)</option>
+                <option value="8">8회 (8주/8달)</option>
+            </select>
+            
+            <div class="flex gap-3">
+                <button onclick="submitRecurringModal(1)" class="flex-1 bg-slate-700 hover:bg-slate-600 text-white py-2.5 rounded-xl font-medium transition-colors text-sm">1회만 등록</button>
+                <button onclick="submitRecurringModal(null)" class="flex-1 bg-cyan-600 hover:bg-cyan-500 text-white py-2.5 rounded-xl font-medium transition-colors text-sm">일괄 등록</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Final Confirm Modal -->
+    <div id="confirm-modal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden flex items-center justify-center opacity-0 transition-opacity duration-300">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl p-6 max-w-sm w-full mx-4 shadow-2xl transform scale-95 transition-transform duration-300 relative" id="confirm-modal-content">
+            <!-- X Close Button -->
+            <button onclick="cancelConfirmModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors p-1" title="취소">
+                <i class="fa-solid fa-xmark text-2xl"></i>
+            </button>
+
+            <h3 class="text-xl font-bold text-white mb-2"><i class="fa-solid fa-clipboard-check text-emerald-400 mr-2"></i>일정을 추가할까요?</h3>
+            <p class="text-slate-400 text-sm mb-5">AI가 입력하신 문장을 아래와 같이 분석했습니다.</p>
+            
+            <!-- Analyzed Data Summary Card -->
+            <div class="bg-slate-900 border border-slate-700 rounded-xl p-4 mb-5">
+                <h4 id="confirm-title" class="text-white font-medium text-lg mb-2"></h4>
+                <div class="flex flex-col gap-1 text-sm text-slate-400">
+                    <span id="confirm-datetime" class="flex items-center gap-2"><i class="fa-regular fa-calendar-check w-4"></i> </span>
+                    <span id="confirm-recur" class="flex items-center gap-2 hidden text-cyan-400"><i class="fa-solid fa-rotate w-4"></i> </span>
+                </div>
+                <div id="confirm-tags" class="mt-3 flex gap-2 flex-wrap">
+                    <!-- Tags will be injected here -->
+                </div>
+            </div>
+            
+            <div class="flex gap-3">
+                <button onclick="cancelConfirmModal()" class="flex-1 bg-slate-700 hover:bg-slate-600 text-white py-2.5 rounded-xl font-medium transition-colors text-sm">다시 입력</button>
+                <button onclick="submitConfirmModal()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-xl font-medium transition-colors text-sm">추가하기</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Messages -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <script>
+        // ---------------- Notification Checker (10 mins before) ----------------
+        // 즉시 알림 테스트 기능
+        function testNotification() {
+            if (!("Notification" in window)) {
+                showToast("이 브라우저는 알림 기능을 지원하지 않습니다.", "error");
+                return;
+            }
+            
+            if (Notification.permission === "granted") {
+                new Notification("⏰ AI 비서 테스트", {
+                    body: "푸시 알림이 정상적으로 작동하고 있습니다!",
+                    icon: "https://cdn-icons-png.flaticon.com/512/833/833602.png"
+                });
+                showToast("테스트 알림을 보냈습니다.", "success");
+            } else if (Notification.permission !== "denied") {
+                Notification.requestPermission().then(permission => {
+                    if (permission === "granted") {
+                        new Notification("⏰ AI 비서 테스트", {
+                            body: "권한이 허용되었습니다. 알림이 켜졌습니다!",
+                            icon: "https://cdn-icons-png.flaticon.com/512/833/833602.png"
+                        });
+                        showToast("알림 권한이 허용되었습니다.", "success");
+                    } else {
+                        showToast("알림 권한이 거부되었습니다.", "error");
+                    }
+                });
+            } else {
+                showToast("브라우저 설정에서 알림이 차단되어 있습니다. 주소창 좌측 자물쇠 아이콘을 눌러 허용해주세요.", "error");
+            }
+        }
+
+        function checkUpcomingNotifications() {
+            if (Notification.permission !== "granted") return;
+            const now = new Date();
+            let stateChanged = false;
+
+            state.tasks.forEach(task => {
+                if (task.isCompleted || task.notified || !task.hasTime) return;
+
+                const taskDateTime = new Date(`${task.date}T${task.time}`);
+                const diffMs = taskDateTime - now;
+                const diffMins = Math.floor(diffMs / 60000);
+
+                if (diffMins > 0 && diffMins <= 10) {
+                    new Notification("⏰ AI 비서 일정 알림", {
+                        body: `[${task.title}] 시작까지 약 ${diffMins}분 남았습니다!`,
+                        icon: "https://cdn-icons-png.flaticon.com/512/833/833602.png" 
+                    });
+                    task.notified = true;
+                    stateChanged = true;
+                }
+            });
+
+            if (stateChanged) saveTasks();
+        }
+        setInterval(checkUpcomingNotifications, 60000);
+
+        function requestNotificationPermission() {
+            if ("Notification" in window && Notification.permission === "default") {
+                Notification.requestPermission().then(permission => {
+                    if (permission === "granted") {
+                        showToast("푸시 알림이 활성화되었습니다.", "success");
+                    }
+                });
+            }
+        }
+
+        // ---------------- Safe LocalStorage Utility ----------------
+        const safeStorage = {
+            getItem(key) {
+                try { return localStorage.getItem(key); } 
+                catch (e) { return null; }
+            },
+            setItem(key, value) {
+                try { localStorage.setItem(key, value); } 
+                catch (e) {}
+            }
+        };
+
+        // ---------------- State Management ----------------
+        let savedTasks = null;
+        const rawSaved = safeStorage.getItem('ai_tasks');
+        if (rawSaved) {
+            try { savedTasks = JSON.parse(rawSaved); } 
+            catch(e) { savedTasks = null; }
+        }
+        
+        const state = {
+            tasks: savedTasks || [], 
+            isRecording: false,
+            pendingTask: null, 
+            deletedTaskInfo: null,
+            filterTag: null // 새로 추가된 필터 상태
+        };
+
+        // ---------------- Utilities ----------------
+        function updateClock() {
+            const now = new Date();
+            const timeString = now.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+            const dateString = now.toLocaleDateString('ko-KR', { month: 'short', day: 'numeric', weekday: 'short' });
+            document.getElementById('current-time-display').textContent = `${dateString} ${timeString}`;
+        }
+        setInterval(updateClock, 1000);
+        updateClock();
+
+        function saveTasks() {
+            safeStorage.setItem('ai_tasks', JSON.stringify(state.tasks));
+            renderTasks();
+        }
+
+        function getLocalDateString(date) {
+            const tzOffset = date.getTimezoneOffset() * 60000;
+            return (new Date(date.getTime() - tzOffset)).toISOString().slice(0, 10);
+        }
+
+        function calculateDDay(targetDateStr) {
+            const now = new Date();
+            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const parts = targetDateStr.split('-');
+            const target = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
+            const diffTime = target.getTime() - today.getTime();
+            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+            
+            if (diffDays === 0) return "D-Day";
+            if (diffDays > 0) return `D-${diffDays}`;
+            return `D+${Math.abs(diffDays)}`;
+        }
+
+        function showToast(message, type = 'info', undoCallback = null) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            let colorClass = 'bg-slate-800 border-slate-600 text-white';
+            if (type === 'success') colorClass = 'bg-emerald-900/90 border-emerald-700 text-emerald-100';
+            if (type === 'warning') colorClass = 'bg-amber-900/90 border-amber-700 text-amber-100';
+            if (type === 'error') colorClass = 'bg-rose-900/90 border-rose-700 text-rose-100';
+
+            let undoHtml = '';
+            if (undoCallback) {
+                undoHtml = `<button class="ml-4 text-sm font-bold text-indigo-300 hover:text-indigo-200 pointer-events-auto" onclick="window.triggerUndo(this)">실행 취소</button>`;
+            }
+
+            toast.className = `px-5 py-3 rounded-xl border shadow-lg flex items-center justify-between transform transition-all duration-300 translate-y-10 opacity-0 pointer-events-auto ${colorClass}`;
+            toast.innerHTML = `<span>${message}</span> ${undoHtml}`;
+            
+            container.appendChild(toast);
+            
+            if (undoCallback) {
+                window.triggerUndo = (btn) => {
+                    undoCallback();
+                    closeToast(toast);
+                };
+            }
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-10', 'opacity-0');
+            });
+
+            setTimeout(() => { closeToast(toast); }, undoCallback ? 5000 : 3000);
+        }
+
+        function closeToast(toast) {
+            if(!toast.parentElement) return;
+            toast.classList.add('opacity-0', 'translate-x-10');
+            setTimeout(() => toast.remove(), 300);
+        }
+
+        // ---------------- NLP Parser ----------------
+        function localNLPParser(text) {
+            const now = new Date();
+            let parsedDate = new Date(now);
+            let parsedTime = "12:00"; 
+            let isImportant = false;
+            let title = text;
+            let hasTime = false;
+            let recurringType = null; 
+            let recurringKeyword = null;
+
+            if (text.includes('*중요') || text.includes('중요한')) {
+                isImportant = true;
+                title = title.replace(/\*?중요한?/g, '');
+            }
+
+            const recurringWeeklyMatch = title.match(/매주\s*([월화수목금토일])요일/);
+            if (recurringWeeklyMatch) {
+                recurringType = 'weekly';
+                recurringKeyword = `매주 ${recurringWeeklyMatch[1]}요일`;
+            } else if (title.includes('매주')) {
+                recurringType = 'weekly';
+                recurringKeyword = '매주';
+            } else if (title.match(/매월|매달/)) {
+                recurringType = 'monthly';
+                recurringKeyword = '매월';
+            } else if (title.includes('매일')) {
+                recurringType = 'daily';
+                recurringKeyword = '매일';
+            }
+            title = title.replace(/매주\s*[월화수목금토일]요일|매주|매월|매달|매일/g, '');
+
+            const dayMap = { '일':0, '월':1, '화':2, '수':3, '목':4, '금':5, '토':6 };
+            
+            if (title.includes('오늘')) {
+                title = title.replace('오늘', '');
+            } else if (title.includes('내일')) {
+                parsedDate.setDate(now.getDate() + 1);
+                title = title.replace('내일', '');
+            } else if (title.includes('모레')) {
+                parsedDate.setDate(now.getDate() + 2);
+                title = title.replace('모레', '');
+            } else {
+                let monthMatch = title.match(/(이번달|다음달)\s*(\d+)일/);
+                if (monthMatch) {
+                    if (monthMatch[1] === '다음달') parsedDate.setMonth(now.getMonth() + 1);
+                    parsedDate.setDate(parseInt(monthMatch[2]));
+                    title = title.replace(/(이번달|다음달)\s*\d+일/g, '');
+                } else {
+                    let dayMatch = title.match(/(\d+)(일)/);
+                    if (dayMatch) {
+                        parsedDate.setDate(parseInt(dayMatch[1]));
+                        title = title.replace(/\d+일/g, '');
+                    }
+                }
+
+                const weekMatch = title.match(/(이번주|이번 주|다음주|다음 주)?\s*([월화수목금토일])요일/);
+                if (weekMatch) {
+                    const targetDayText = weekMatch[2];
+                    const targetDayNum = dayMap[targetDayText];
+                    let currentDayNum = now.getDay();
+                    let currentK = currentDayNum === 0 ? 7 : currentDayNum;
+                    let targetK = targetDayNum === 0 ? 7 : targetDayNum;
+                    let diff = targetK - currentK;
+
+                    if (!weekMatch[1] || weekMatch[1].includes('이번')) {
+                        if (diff < 0) diff += 7;
+                    } 
+                    else if (weekMatch[1].includes('다음')) {
+                        diff += 7;
+                    }
+                    parsedDate.setDate(now.getDate() + diff);
+                    title = title.replace(/(이번주|이번 주|다음주|다음 주)?\s*[월화수목금토일]요일/g, '');
+                }
+            }
+
+            const timePattern = /(아침|오전|낮|오후|저녁|밤|새벽)?\s*(\d{1,2})시\s*(\d{1,2}분)?/;
+            const timeMatch = title.match(timePattern);
+            if (timeMatch) {
+                hasTime = true;
+                let hour = parseInt(timeMatch[2]);
+                let minute = timeMatch[3] ? timeMatch[3].replace('분', '') : '00';
+                const modifier = timeMatch[1];
+                
+                if (modifier) {
+                    if (['오후', '저녁', '밤'].includes(modifier) && hour < 12) hour += 12;
+                    else if (['새벽', '오전', '아침'].includes(modifier) && hour === 12) hour = 0;
+                }
+                parsedTime = `${hour.toString().padStart(2, '0')}:${minute.padStart(2, '0')}`;
+                title = title.replace(timePattern, '');
+            }
+
+            title = title.replace(/예정$|까지$|하기$|할것$|제출$/g, '').trim();
+
+            let tags = [];
+            const words = title.split(' ');
+            words.forEach(w => {
+                let cleanWord = w.replace(/[^가-힣a-zA-Z]/g, '');
+                if (cleanWord.length >= 2 && !['에서', '으로', '부터', '까지', '오늘', '내일'].includes(cleanWord)) {
+                    tags.push(cleanWord);
+                }
+            });
+            if(isImportant) tags.unshift("중요");
+            tags = [...new Set(tags)].slice(0, 3);
+
+            return {
+                title: title.trim() || '새 일정',
+                date: getLocalDateString(parsedDate),
+                time: parsedTime,
+                isImportant: isImportant,
+                hasTime: hasTime,
+                recurringType: recurringType,
+                recurringKeyword: recurringKeyword,
+                tags: tags
+            };
+        }
+
+        // ---------------- Process Pipeline & Modals ----------------
+        async function processInput() {
+            requestNotificationPermission();
+
+            const inputEl = document.getElementById('nl-input');
+            const text = inputEl.value.trim();
+            if (!text) return;
+
+            const overlay = document.getElementById('loading-overlay');
+            overlay.classList.remove('hidden');
+
+            await new Promise(resolve => setTimeout(resolve, 800));
+
+            const result = localNLPParser(text);
+            state.pendingTask = result;
+            overlay.classList.add('hidden');
+            inputEl.value = '';
+
+            if (result.recurringType) {
+                showRecurringModal(result.recurringKeyword);
+                return;
+            }
+
+            checkTimeAndProceed();
+        }
+
+        function showRecurringModal(keyword) {
+            document.getElementById('recurring-keyword').textContent = keyword;
+            const modal = document.getElementById('recurring-modal');
+            const content = document.getElementById('recurring-modal-content');
+            
+            modal.classList.remove('hidden');
+            requestAnimationFrame(() => {
+                modal.classList.remove('opacity-0');
+                content.classList.remove('scale-95');
+            });
+        }
+
+        function submitRecurringModal(forcedCount) {
+            const modal = document.getElementById('recurring-modal');
+            const content = document.getElementById('recurring-modal-content');
+            modal.classList.add('opacity-0');
+            content.classList.add('scale-95');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                if (forcedCount === 1) {
+                    state.pendingTask.recurringType = null;
+                } else {
+                    const selectEl = document.getElementById('recurring-count-select');
+                    state.pendingTask.recurringCount = parseInt(selectEl.value);
+                }
+                checkTimeAndProceed();
+            }, 300);
+        }
+
+        function cancelRecurringModal() {
+            const modal = document.getElementById('recurring-modal');
+            const content = document.getElementById('recurring-modal-content');
+            modal.classList.add('opacity-0');
+            content.classList.add('scale-95');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                state.pendingTask = null;
+                showToast("일정 추가가 취소되었습니다.", "warning");
+            }, 300);
+        }
+
+        // --- Time Modal Functions ---
+        function checkTimeAndProceed() {
+            if (!state.pendingTask.hasTime) {
+                const modal = document.getElementById('time-modal');
+                const content = document.getElementById('time-modal-content');
+                
+                // Initialize default
+                toggleAMPM('PM');
+                document.getElementById('modal-hour').value = "12";
+                document.getElementById('modal-minute').value = "00";
+                
+                modal.classList.remove('hidden');
+                requestAnimationFrame(() => {
+                    modal.classList.remove('opacity-0');
+                    content.classList.remove('scale-95');
+                });
+            } else {
+                showConfirmModal();
+            }
+        }
+
+        let currentAMPM = 'PM';
+        function toggleAMPM(mode) {
+            currentAMPM = mode;
+            const btnAM = document.getElementById('btn-am');
+            const btnPM = document.getElementById('btn-pm');
+            
+            if(mode === 'AM') {
+                btnAM.className = "px-4 py-2.5 rounded-lg text-sm font-bold bg-indigo-600 text-white transition-all shadow-md";
+                btnPM.className = "px-4 py-2.5 rounded-lg text-sm font-bold text-slate-400 hover:text-white transition-all";
+            } else {
+                btnPM.className = "px-4 py-2.5 rounded-lg text-sm font-bold bg-indigo-600 text-white transition-all shadow-md";
+                btnAM.className = "px-4 py-2.5 rounded-lg text-sm font-bold text-slate-400 hover:text-white transition-all";
+            }
+        }
+
+        function cancelTimeModal() {
+            const modal = document.getElementById('time-modal');
+            const content = document.getElementById('time-modal-content');
+            modal.classList.add('opacity-0');
+            content.classList.add('scale-95');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                state.pendingTask = null; 
+                showToast("일정 추가가 취소되었습니다.", "warning");
+            }, 300);
+        }
+
+        function submitTimeModal(hasSetTime) {
+            const modal = document.getElementById('time-modal');
+            const content = document.getElementById('time-modal-content');
+            modal.classList.add('opacity-0');
+            content.classList.add('scale-95');
+            
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                if (hasSetTime) {
+                    let hour = parseInt(document.getElementById('modal-hour').value);
+                    const minute = document.getElementById('modal-minute').value;
+                    
+                    if (currentAMPM === 'PM' && hour < 12) hour += 12;
+                    if (currentAMPM === 'AM' && hour === 12) hour = 0;
+                    
+                    state.pendingTask.time = `${hour.toString().padStart(2, '0')}:${minute}`;
+                    state.pendingTask.hasTime = true;
+                }
+                showConfirmModal();
+            }, 300);
+        }
+
+        // --- Final Confirm Modal Functions ---
+        function showConfirmModal() {
+            const task = state.pendingTask;
+            const modal = document.getElementById('confirm-modal');
+            const content = document.getElementById('confirm-modal-content');
+            
+            document.getElementById('confirm-title').textContent = task.title;
+            const timeText = task.hasTime ? task.time : "시간 지정 안함";
+            document.getElementById('confirm-datetime').innerHTML = `<i class="fa-regular fa-calendar-check w-4"></i> ${task.date} &nbsp;|&nbsp; ${timeText}`;
+            
+            const recurEl = document.getElementById('confirm-recur');
+            if (task.recurringType && task.recurringCount) {
+                recurEl.innerHTML = `<i class="fa-solid fa-rotate w-4"></i> ${task.recurringKeyword} (${task.recurringCount}회 일괄 등록)`;
+                recurEl.classList.remove('hidden');
+            } else {
+                recurEl.classList.add('hidden');
+            }
+
+            let tagsHtml = '';
+            if (task.tags && task.tags.length > 0) {
+                tagsHtml = task.tags.map(tag => `<span class="badge text-xs px-2.5 py-1 rounded-md font-medium">#${tag}</span>`).join('');
+            }
+            document.getElementById('confirm-tags').innerHTML = tagsHtml;
+
+            modal.classList.remove('hidden');
+            requestAnimationFrame(() => {
+                modal.classList.remove('opacity-0');
+                content.classList.remove('scale-95');
+            });
+        }
+
+        function cancelConfirmModal() {
+            const modal = document.getElementById('confirm-modal');
+            const content = document.getElementById('confirm-modal-content');
+            modal.classList.add('opacity-0');
+            content.classList.add('scale-95');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                state.pendingTask = null; 
+                showToast("일정 추가를 취소하고 다시 입력합니다.", "warning");
+            }, 300);
+        }
+
+        function submitConfirmModal() {
+            const modal = document.getElementById('confirm-modal');
+            const content = document.getElementById('confirm-modal-content');
+            modal.classList.add('opacity-0');
+            content.classList.add('scale-95');
+            
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                finalizeTaskRegistration(); 
+            }, 300);
+        }
+
+        function finalizeTaskRegistration() {
+            const pTask = state.pendingTask;
+            const baseDate = new Date(pTask.date);
+            let addedCount = 0;
+
+            if (pTask.recurringType && pTask.recurringCount) {
+                for (let i = 0; i < pTask.recurringCount; i++) {
+                    const newDate = new Date(baseDate);
+                    if (pTask.recurringType === 'weekly') newDate.setDate(baseDate.getDate() + (i * 7));
+                    else if (pTask.recurringType === 'monthly') newDate.setMonth(baseDate.getMonth() + i);
+                    else if (pTask.recurringType === 'daily') newDate.setDate(baseDate.getDate() + i);
+
+                    addTaskObject(pTask.title, getLocalDateString(newDate), pTask.time, pTask.isImportant, pTask.tags, pTask.hasTime);
+                    addedCount++;
+                }
+                showToast(`반복 일정 ${addedCount}개가 일괄 생성되었습니다.`, "success");
+            } else {
+                addTaskObject(pTask.title, pTask.date, pTask.time, pTask.isImportant, pTask.tags, pTask.hasTime);
+                showToast("일정이 성공적으로 등록되었습니다.", "success");
+            }
+            state.pendingTask = null;
+        }
+
+        function addTaskObject(title, date, time, isImportant, tags, hasTime) {
+            const newTask = {
+                id: Date.now() + Math.random(),
+                title: title,
+                date: date,
+                time: time,
+                hasTime: hasTime,
+                isImportant: isImportant,
+                tags: tags || [],
+                isCompleted: false, 
+                notified: false     
+            };
+            state.tasks.push(newTask);
+            state.tasks.sort((a, b) => new Date(a.date + 'T' + a.time) - new Date(b.date + 'T' + b.time));
+            saveTasks();
+        }
+
+        // ---------------- Actions (Complete, Delete, Swipe, Filter) ----------------
+        
+        // 태그 필터링 세팅
+        function setFilter(tag) {
+            state.filterTag = tag;
+            renderTasks();
+            showToast(`'#${tag}' 태그 일정만 모아봅니다.`, 'info');
+        }
+
+        // 태그 필터링 해제
+        function clearFilter() {
+            state.filterTag = null;
+            renderTasks();
+        }
+
+        function toggleTaskCompletion(taskId) {
+            const task = state.tasks.find(t => t.id === taskId);
+            if (task) {
+                task.isCompleted = !task.isCompleted;
+                saveTasks();
+                if (task.isCompleted) showToast("🎉 일정을 완료했습니다!", "success");
+            }
+        }
+
+        function deleteTaskWithUndo(taskId) {
+            const taskIndex = state.tasks.findIndex(t => t.id === taskId);
+            if(taskIndex > -1) {
+                state.deletedTaskInfo = state.tasks[taskIndex];
+                state.tasks.splice(taskIndex, 1);
+                saveTasks();
+                
+                showToast(`'${state.deletedTaskInfo.title}' 삭제됨`, 'warning', () => {
+                    if(state.deletedTaskInfo) {
+                        state.tasks.push(state.deletedTaskInfo);
+                        state.tasks.sort((a, b) => new Date(a.date + 'T' + a.time) - new Date(b.date + 'T' + b.time));
+                        saveTasks();
+                        state.deletedTaskInfo = null;
+                        showToast("일정이 즉시 복구되었습니다.", "success");
+                    }
+                });
+            }
+        }
+
+        function setupSwipe(li, taskId) {
+            let startX = 0;
+            let currentX = 0;
+            const threshold = -80;
+            const cardInner = li.querySelector('.card-inner');
+            const deleteBg = li.querySelector('.delete-bg');
+
+            li.addEventListener('touchstart', e => {
+                startX = e.touches[0].clientX;
+                li.classList.add('swiping');
+                deleteBg.style.opacity = '1';
+            }, {passive: true});
+
+            li.addEventListener('touchmove', e => {
+                currentX = e.touches[0].clientX;
+                const diff = currentX - startX;
+                if(diff < 0) cardInner.style.transform = `translateX(${diff}px)`;
+            }, {passive: true});
+
+            li.addEventListener('touchend', e => {
+                li.classList.remove('swiping');
+                const diff = currentX - startX;
+                if (diff < threshold) {
+                    cardInner.style.transform = `translateX(-100%)`;
+                    setTimeout(() => deleteTaskWithUndo(taskId), 200);
+                } else {
+                    cardInner.style.transform = `translateX(0)`;
+                    deleteBg.style.opacity = '0';
+                }
+                startX = 0; currentX = 0;
+            });
+        }
+
+        // ---------------- Rendering ----------------
+        function renderTasks() {
+            const listEl = document.getElementById('task-list');
+            const emptyEl = document.getElementById('empty-state');
+            const emptyIcon = document.getElementById('empty-icon');
+            const emptyText = document.getElementById('empty-text');
+            const filterBanner = document.getElementById('filter-banner');
+            const filterText = document.getElementById('filter-text');
+            
+            listEl.innerHTML = '';
+            
+            // 필터링 적용
+            let displayTasks = state.tasks;
+            if (state.filterTag) {
+                displayTasks = state.tasks.filter(t => t.tags && t.tags.includes(state.filterTag));
+                filterBanner.classList.remove('hidden');
+                filterText.textContent = `#${state.filterTag}`;
+            } else {
+                filterBanner.classList.add('hidden');
+            }
+
+            document.getElementById('total-count').textContent = state.tasks.length;
+            document.getElementById('completed-count').textContent = state.tasks.filter(t => t.isCompleted).length;
+            document.getElementById('important-count').textContent = state.tasks.filter(t => t.isImportant && !t.isCompleted).length;
+
+            if (displayTasks.length === 0) {
+                emptyEl.classList.remove('hidden');
+                if (state.filterTag) {
+                    emptyIcon.className = "fa-solid fa-filter-circle-xmark text-4xl mb-3 opacity-50";
+                    emptyText.innerHTML = "해당 태그의 일정이 없습니다.";
+                } else {
+                    emptyIcon.className = "fa-regular fa-calendar-xmark text-4xl mb-3 opacity-50";
+                    emptyText.innerHTML = "등록된 일정이 없습니다.<br>위에서 일정을 입력해 보세요!";
+                }
+            } else {
+                emptyEl.classList.add('hidden');
+                displayTasks.forEach((task, index) => {
+                    const li = document.createElement('li');
+                    li.className = `task-item fade-in overflow-hidden rounded-xl`;
+                    li.style.animationDelay = `${index * 0.05}s`;
+                    
+                    const isDone = task.isCompleted;
+                    const borderColor = isDone ? 'border-emerald-700/50' : (task.isImportant ? 'border-rose-500/50 shadow-[0_0_15px_rgba(244,63,94,0.15)]' : 'border-slate-600');
+                    const iconColor = isDone ? 'text-emerald-400' : (task.isImportant ? 'text-rose-400' : 'text-indigo-400');
+                    const bgTheme = isDone ? 'bg-slate-900 opacity-60 grayscale-[30%]' : 'bg-slate-800';
+                    const titleClass = isDone ? 'text-slate-500 line-through' : 'text-white';
+                    
+                    const iconClass = isDone ? 'fa-solid fa-square-check' : 'fa-regular fa-square';
+                    
+                    const dDayStr = calculateDDay(task.date);
+                    let dDayBadgeClass = "";
+                    let dDayBadgeText = dDayStr;
+                    
+                    if (isDone) {
+                        dDayBadgeClass = "bg-slate-800 text-slate-500 border border-slate-700 font-medium";
+                        dDayBadgeText = "완료됨";
+                    } else if (dDayStr === "D-Day") {
+                        dDayBadgeClass = "bg-rose-500 text-white font-black pulse-dday border border-rose-400";
+                    } else if (dDayStr.startsWith("D+")) {
+                        dDayBadgeClass = "bg-slate-700 text-slate-400 border border-slate-600 font-medium";
+                    } else {
+                        dDayBadgeClass = "bg-gradient-to-r from-indigo-500 to-cyan-500 text-white font-bold shadow-md shadow-indigo-500/20";
+                    }
+
+                    let tagsHtml = '';
+                    if(task.tags && task.tags.length > 0) {
+                        // 태그 버튼화: onclick 이벤트 추가
+                        tagsHtml = `<div class="mt-3 flex gap-2 flex-wrap">` + 
+                            task.tags.map(tag => `<button onclick="setFilter('${tag}')" class="badge text-xs px-2.5 py-1 rounded-md font-medium hover:bg-indigo-500 hover:text-white transition-colors cursor-pointer focus:outline-none">#${tag}</button>`).join('') +
+                        `</div>`;
+                    }
+
+                    let timeDisplayHtml = task.hasTime ? `<span class="flex items-center gap-1"><i class="fa-regular fa-clock"></i> ${task.time}</span>` : '';
+
+                    li.innerHTML = `
+                        <div class="delete-bg"><i class="fa-solid fa-trash-can text-xl"></i></div>
+                        
+                        <div class="card-inner glass-panel border ${borderColor} p-4 sm:p-5 flex justify-between items-center group relative transition-all duration-300 ${bgTheme}">
+                            <div class="flex items-start gap-4 flex-1">
+                                <button onclick="toggleTaskCompletion(${task.id})" class="mt-1 bg-slate-700/50 p-2 sm:p-3 rounded-lg border border-slate-600 flex-shrink-0 hover:bg-slate-600 transition-colors z-10" title="완료 처리">
+                                    <i class="${iconClass} ${iconColor} text-lg sm:text-xl transition-all"></i>
+                                </button>
+                                <div class="flex-1">
+                                    <h3 class="${titleClass} font-medium text-base sm:text-lg mb-1 pr-16 transition-all">${task.title}</h3>
+                                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-400">
+                                        <span class="flex items-center gap-1"><i class="fa-regular fa-calendar"></i> ${task.date}</span>
+                                        ${timeDisplayHtml}
+                                    </div>
+                                    ${tagsHtml}
+                                </div>
+                            </div>
+                            
+                            <div class="flex items-center gap-4 flex-shrink-0 z-10 pr-2 sm:pr-8">
+                                <span class="px-3 py-1.5 rounded-lg text-xs tracking-wider min-w-[60px] text-center transition-all ${dDayBadgeClass}">
+                                    ${dDayBadgeText}
+                                </span>
+                            </div>
+
+                            <button onclick="deleteTaskWithUndo(${task.id})" class="text-slate-500 hover:text-rose-400 transition-colors p-2 absolute top-1/2 -translate-y-1/2 right-2 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 z-10" title="삭제">
+                                <i class="fa-solid fa-trash-can"></i>
+                            </button>
+                        </div>
+                    `;
+                    
+                    listEl.appendChild(li);
+                    setupSwipe(li, task.id);
+                });
+            }
+        }
+
+        // ---------------- Speech Recognition API ----------------
+        let recognition;
+        function setupSpeech() {
+            if ('webkitSpeechRecognition' in window) {
+                recognition = new webkitSpeechRecognition();
+                recognition.continuous = false;
+                recognition.interimResults = false;
+                recognition.lang = 'ko-KR';
+
+                recognition.onstart = () => {
+                    state.isRecording = true;
+                    const btn = document.getElementById('mic-btn');
+                    btn.classList.add('text-rose-400', 'bg-rose-400/20');
+                    btn.classList.remove('text-slate-400');
+                    document.getElementById('nl-input').placeholder = "듣고 있습니다... 말씀해 주세요.";
+                };
+
+                recognition.onresult = (event) => {
+                    const text = event.results[0][0].transcript;
+                    document.getElementById('nl-input').value = text;
+                    processInput();
+                };
+
+                recognition.onend = () => {
+                    state.isRecording = false;
+                    const btn = document.getElementById('mic-btn');
+                    btn.classList.remove('text-rose-400', 'bg-rose-400/20');
+                    btn.classList.add('text-slate-400');
+                    document.getElementById('nl-input').placeholder = "예: 내일 오후 3시 팀 프로젝트 회의";
+                };
+            } else {
+                console.warn("이 브라우저에서는 음성 인식을 지원하지 않습니다.");
+                document.getElementById('mic-btn').style.display = 'none';
+            }
+        }
+
+        function toggleSpeech() {
+            if (!recognition) return showToast("마이크를 지원하지 않는 브라우저입니다.", "error");
+            if (state.isRecording) {
+                recognition.stop();
+            } else {
+                recognition.start();
+            }
+        }
+
+        // ---------------- Init UI ----------------
+        function initTimePicker() {
+            const minSelect = document.getElementById('modal-minute');
+            if(minSelect) {
+                minSelect.innerHTML = '';
+                for (let i = 0; i < 60; i++) {
+                    const val = i.toString().padStart(2, '0');
+                    minSelect.innerHTML += `<option value="${val}">${val}</option>`;
+                }
+            }
+        }
+
+        // Run Init
+        initTimePicker();
+        setupSpeech();
+        renderTasks();
+
+    </script>
+</body>
+</html>
